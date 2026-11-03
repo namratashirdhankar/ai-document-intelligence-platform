@@ -45,6 +45,24 @@ export function createApp({ pool, queue, uploadDir }) {
     } catch (e) { next(e); }
   });
 
+  app.post('/documents/:id/chat', async (req, res, next) => {
+    try {
+      const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+      if (!question || question.length > 2000) return res.status(400).json({ error: 'question must be 1-2000 characters' });
+      const { rows } = await pool.query('SELECT status, ocr_text, result FROM documents WHERE id=$1', [req.params.id]);
+      if (!rows.length) return res.status(404).json({ error: 'document not found' });
+      if (rows[0].status !== 'completed') return res.status(409).json({ error: 'document is not processed yet' });
+      const response = await fetch(process.env.LLM_URL + '/chat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, text: rows[0].ocr_text || '', extraction: rows[0].result || {} }),
+        signal: AbortSignal.timeout(30000)
+      });
+      const data = await response.json();
+      if (!response.ok) return res.status(502).json({ error: 'assistant unavailable' });
+      res.json(data);
+    } catch (e) { next(e); }
+  });
+
   app.use((err, _req, res, _next) => res.status(500).json({ error: err.message || 'internal error' }));
   return app;
 }
