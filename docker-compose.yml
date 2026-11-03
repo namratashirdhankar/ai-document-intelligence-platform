@@ -32,6 +32,9 @@ services:
   llm-service:
     build: ./apps/llm-service
     environment:
+      AI_PROVIDER: ${AI_PROVIDER:-auto}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
     healthcheck:
@@ -46,7 +49,8 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql://app:app@postgres:5432/documents}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       UPLOAD_DIR: ${UPLOAD_DIR:-/data/uploads}
-      PORT: 3000\n      LLM_URL: http://llm-service:8001
+      PORT: 3000
+      LLM_URL: http://llm-service:8001
     ports:
       - "3000:3000"
     volumes:
