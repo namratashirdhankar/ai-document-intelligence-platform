@@ -157,6 +157,22 @@ jobs:
           verify_document /tmp/invoice.png INV-42 1250.50
           verify_document /tmp/invoice.pdf INV-42 1250.50
 
+      - name: Verify invoice chat endpoint with local fallback
+        shell: bash
+        run: |
+          set -euo pipefail
+          DOCUMENT_ID="$(python -c 'import json; print(json.load(open("/tmp/result.json"))["id"])')"
+          curl -fsS -X POST "http://localhost:8080/api/documents/$DOCUMENT_ID/chat" \
+            -H "Content-Type: application/json" \
+            -d '{"question":"What is the invoice total?"}' > /tmp/chat.json
+          python - <<'PY'
+          import json
+          result = json.load(open('/tmp/chat.json'))
+          assert result['answer'], result
+          assert result['provider'] == 'local', result
+          print('Invoice chat verified:', result)
+          PY
+
       - name: Verify document list endpoint
         run: |
           curl -fsS http://localhost:8080/api/documents > /tmp/documents.json
