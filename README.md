@@ -83,6 +83,7 @@ curl http://localhost:3000/health
 POST /documents          multipart form field: file
 GET  /documents
 GET  /documents/:id
+POST /documents/:id/chat   JSON: {"question":"What is the total?"}
 ```
 
 Example upload:
@@ -123,9 +124,20 @@ Example extraction:
 
 Without an API key, the extraction service uses a deterministic local extractor, which keeps the entire project runnable for free.
 
+To enable Google Gemini for both extraction and invoice chat, set: 
+
+```env
+AI_PROVIDER=gemini
+GEMINI_API_KEY=your_google_ai_studio_key
+GEMINI_MODEL=gemini-2.5-flash
+```
+
+The Gemini API key is available at https://aistudio.google.com/api-keys. Keep the real key only in your local `.env` (never commit it). The default `AI_PROVIDER=auto` chooses Gemini if its key is present, otherwise OpenAI if configured, otherwise the limited local fallback. You can explicitly select `gemini`, `openai`, or `local`.
+
 To enable the OpenAI provider, set:
 
 ```env
+AI_PROVIDER=openai
 OPENAI_API_KEY=your_key
 OPENAI_MODEL=your_model
 ```
