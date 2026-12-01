@@ -144,6 +144,30 @@ OPENAI_MODEL=your_model
 
 The provider is required to return schema-constrained JSON and is instructed not to invent values missing from OCR text.
 
+## Ask My Prescriptions — synthetic demo
+
+The web demo is **off by default**. To try it locally, set `OPENAI_API_KEY` in your local `.env` (do not commit it), then rebuild with the opt-in flag and the tracked loopback-only port override (`docker-compose.local.yml` binds the API and frontend to `127.0.0.1`; its `!override` tag requires Docker Compose v2.24.4 or newer):
+
+```bash
+ASK_PRESCRIPTIONS_DEMO_ENABLED=true AI_PROVIDER=local \
+  docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+```
+
+Open `http://localhost:8080` and look for **Ask My Prescriptions — synthetic demo**. Try “When is the next recorded follow-up?” or “What fictional medicines are recorded for Dr. Rao?” Omitting the opt-in flag (or setting it to `false` in `.env`) and rebuilding closes the chat route and hides the panel. `AI_PROVIDER=local` above keeps invoice processing on its local provider; the demo uses `OPENAI_MODEL` (default `gpt-4o-mini`) independently.
+
+- The browser uses the existing same-origin `/api/` proxy. Express passes only the question to the internal LLM service. The server selects Alice's fictional records; neither the request nor the model can select a profile. The two tools search records and find the next recorded follow-up. The displayed source IDs come from tool results, not model text.
+- This is a single-turn, read-only demo. It does not use OCR, uploaded documents, the database, or authentication, and cannot change records or book appointments. Model answers may be wrong and are not medical advice. A question and the fictional tool results are sent to OpenAI when the demo runs. **Do not enter real prescription details or personal information.** Do not expose the enabled demo publicly; it has no per-user access or usage quotas.
+
+To run the scripted-model tests without credentials or live provider calls:
+
+```bash
+cd apps/llm-service
+python -m pip install -r requirements.txt -r requirements-agent.txt
+python -m pytest -q test_prescription_demo.py
+```
+
+The original standalone CLI is still available as `python prescription_agent_demo.py --demo-user alice 'When is my next recorded follow-up?'` with the agent requirements installed and an OpenAI key configured.
+
 ## Kubernetes
 
 Starter manifests live in `kubernetes/`.

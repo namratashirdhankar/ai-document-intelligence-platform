@@ -68,3 +68,75 @@ test('upload persists metadata and enqueues processing', async () => {
 
   fs.rmSync(uploadDir, { recursive: true, force: true });
 });
+
+test('prescription demo is disabled by default and does not proxy', async (t) => {
+  const priorFlag = process.env.ASK_PRESCRIPTIONS_DEMO_ENABLED;
+  delete process.env.ASK_PRESCRIPTIONS_DEMO_ENABLED;
+  t.after(() => {
+    if (priorFlag !== undefined) process.env.ASK_PRESCRIPTIONS_DEMO_ENABLED = priorFlag;
+  });
+  const app = createApp({
+    pool: {}, queue: {}, uploadDir: '/tmp/aidoc-test-demo-disabled',
+    fetchDemo: () => assert.fail('Unexpected demo upstream call'),
+  });
+  await withServer(app, async base => {
+    const status = await fetch(`${base}/prescription-demo/status`);
+    assert.equal(status.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await status.json(), { enabled: false });
+    const response = await fetch(`${base}/prescription-demo/chat`, { method: 'POST' });
+    assert.equal(response.status, 404);
+  });
+});
+
+test('prescription demo proxies only a bounded question without touching the documents pipeline', async () => {
+  const calls = [];
+  const app = createApp({
+    pool: { query: () => assert.fail('Unexpected database query') },
+    queue: { add: () => assert.fail('Unexpected queue write') },
+    uploadDir: '/tmp/aidoc-test-demo-proxy', prescriptionDemoEnabled: true, llmUrl: 'http://llm.invalid:8001',
+    fetchDemo: async (url, options) => {
+      calls.push({ url, options });
+      return Response.json({ answer: 'Fictional answer', sourceRecordIds: ['AL-001'], internal: true });
+    },
+  });
+  await withServer(app, async base => {
+    const status = await fetch(`${base}/prescription-demo/status`);
+    assert.deepEqual(await status.json(), { enabled: true });
+    const url = `${base}/prescription-demo/chat`;
+    const post = body => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    assert.equal((await post(JSON.stringify({ question: 'Follow-up?', profile: 'bob' }))).status, 400);
+    assert.equal((await post(JSON.stringify({ question: 'x'.repeat(2001) }))).status, 400);
+    assert.equal((await post('{')).status, 400);
+    assert.equal((await post(JSON.stringify({ question: 'x'.repeat(17_000) }))).status, 413);
+    assert.equal((await fetch(url, { method: 'POST', body: '{"question":"Follow-up?"}' })).status, 415);
+    const preflight = await fetch(url, {
+      method: 'OPTIONS', headers: { Origin: 'https://other.invalid', 'Access-Control-Request-Method': 'POST' },
+    });
+    assert.equal(preflight.headers.get('access-control-allow-origin'), null);
+    assert.equal(calls.length, 0);
+
+    const response = await post(JSON.stringify({ question: '  Follow-up?  ' }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { answer: 'Fictional answer', sourceRecordIds: ['AL-001'] });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'http://llm.invalid:8001/prescription-demo/chat');
+    assert.equal(calls[0].options.method, 'POST');
+    assert.deepEqual(JSON.parse(calls[0].options.body), { question: 'Follow-up?' });
+    assert.ok(calls[0].options.signal instanceof AbortSignal);
+  });
+});
+
+test('prescription demo does not expose internal upstream errors', async () => {
+  const app = createApp({
+    pool: {}, queue: {}, uploadDir: '/tmp/aidoc-test-demo-error',
+    prescriptionDemoEnabled: true, llmUrl: 'http://llm.invalid:8001',
+    fetchDemo: async () => { throw new Error('sensitive upstream diagnostic'); },
+  });
+  await withServer(app, async base => {
+    const response = await fetch(`${base}/prescription-demo/chat`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question: 'Follow-up?' }),
+    });
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), { error: 'The prescription demo is unavailable' });
+  });
+});

@@ -31,6 +31,10 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: pip install -r apps/${{ matrix.service }}/requirements.txt
+        if: matrix.service != 'llm-service'
+      - name: Install llm-service and Ask My Prescriptions demo dependencies together
+        if: matrix.service == 'llm-service'
+        run: pip install -r apps/llm-service/requirements.txt -r apps/llm-service/requirements-agent.txt
       - run: pytest -q
         working-directory: apps/${{ matrix.service }}
 
@@ -171,6 +175,25 @@ jobs:
           assert result['answer'], result
           assert result['provider'] == 'local', result
           print('Invoice chat verified:', result)
+          PY
+
+      - name: Verify Ask My Prescriptions demo is closed by default
+        shell: bash
+        run: |
+          set -euo pipefail
+          for url in http://localhost:8080/api/prescription-demo/chat http://localhost:3000/prescription-demo/chat; do
+            STATUS="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$url" \
+              -H "Content-Type: application/json" \
+              -d '{"question":"When is the next follow-up?"}')"
+            echo "$url -> $STATUS"
+            test "$STATUS" = "404"
+          done
+          curl -fsS http://localhost:8080/api/prescription-demo/status > /tmp/prescription-status.json
+          python - <<'PY'
+          import json
+          status = json.load(open('/tmp/prescription-status.json'))
+          assert status == {'enabled': False}, status
+          print('Prescription demo disabled:', status)
           PY
 
       - name: Verify document list endpoint
