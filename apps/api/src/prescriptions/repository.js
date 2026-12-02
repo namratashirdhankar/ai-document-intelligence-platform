@@ -55,4 +55,12 @@ export class PrescriptionRepository {
     if (!rows.length) { await this.get(owner, id); throw failure(409, 'prescription has changed; reload and retry'); }
     return rows[0];
   }
+  async delete(owner, id, version) {
+    const { rows } = await this.pool.query(`WITH changed AS (
+      UPDATE prescriptions SET deleted_at=now(), updated_at=now(), version=version+1
+      WHERE id=$1 AND owner_id=$2 AND version=$3 AND deleted_at IS NULL RETURNING *
+    ), audit AS (INSERT INTO medical_audit_logs(owner_id,record_id,action,version)
+      SELECT owner_id,id,'delete',version FROM changed) SELECT id FROM changed`, [id,owner,version]);
+    if (!rows.length) { await this.get(owner,id); throw failure(409, 'prescription has changed; reload and retry'); }
+  }
 }

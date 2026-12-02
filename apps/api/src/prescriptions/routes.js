@@ -16,5 +16,10 @@ export function prescriptionRoutes(pool) {
     const data = prescription(req.body,true);
     res.json(await repository.update(req.ownerId,uuid(req.params.id),req.body.version,data));
   });
+  router.delete('/:id', async (req,res) => {
+    if (!Number.isSafeInteger(req.body?.version) || req.body.version < 1 || req.body.confirm !== true) throw invalid('version and explicit confirmation are required');
+    await repository.delete(req.ownerId,uuid(req.params.id),req.body.version);
+    res.status(204).end();
+  });
   return router;
 }
