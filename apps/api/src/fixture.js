@@ -10,7 +10,7 @@ export async function fixture(fn, overrides = {}) {
   await db.exec(`CREATE TABLE documents (id UUID PRIMARY KEY, original_name TEXT NOT NULL,
     file_path TEXT NOT NULL, status TEXT NOT NULL, ocr_text TEXT, result JSONB, error TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now());`);
-  for (const migration of ['001_prescriptions.sql', '002_document_ownership.sql', '003_prescription_audit.sql']) {
+  for (const migration of ['001_prescriptions.sql', '002_document_ownership.sql', '003_prescription_audit.sql', '004_retrieval.sql']) {
     const sql = await readFile(new URL(`../migrations/${migration}`, import.meta.url), 'utf8');
     await db.exec(sql);
     await db.exec(sql); // startup migrations must be repeatable
