@@ -211,3 +211,22 @@ No existing documents are automatically claimed by a user.
 Startup applies additive SQL migrations. Ownership tests execute these migrations
 and real PostgreSQL queries through PGlite, including repeated startup and
 cross-user access attempts. Run `npm test` from the repository root.
+
+## Prescription APIs
+
+Authenticated routes are available under `/api/v1/prescriptions` (also
+`/prescriptions`). Create accepts `documentId`, optional `prescriptionDate`
+(YYYY-MM-DD), `doctorName`, `diagnosis`, `notes`, `verificationStatus` and
+`medicines` (1–100 named items with nullable dosage/frequency/duration/instructions).
+Documents must belong to the caller and be fully processed. Missing details stay
+null. Identical creation retries return the existing record; conflicting payloads
+return 409. One prescription is allowed per document, including deleted records.
+
+GET collection supports medicine, doctor, fromDate, toDate, limit and offset.
+GET `/:id` retrieves a record. PATCH `/:id` requires its current `version` and
+changed fields. DELETE `/:id` requires `{ "version": 1, "confirm": true }` and
+soft-deletes the record. Stale updates/deletes return 409, other-owner records 404.
+POST `/compare` accepts two ordered `ids` (before, after) and returns documented
+medicine differences with source references. GET `/api/v1/medical-history` uses
+the same paginated filters. Create/update/delete write metadata-only audit events
+atomically with the record mutation. This stores records; it does not prescribe.
