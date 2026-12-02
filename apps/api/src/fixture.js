@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createApp } from './app.js';
 
 const alice = 'a'.repeat(40), bob = 'b'.repeat(40);
-export async function fixture(fn) {
+export async function fixture(fn, overrides = {}) {
   const db = new PGlite();
   await db.exec(`CREATE TABLE documents (id UUID PRIMARY KEY, original_name TEXT NOT NULL,
     file_path TEXT NOT NULL, status TEXT NOT NULL, ocr_text TEXT, result JSONB, error TEXT,
@@ -16,7 +16,7 @@ export async function fixture(fn) {
     await db.exec(sql); // startup migrations must be repeatable
   }
   const uploadDir = await mkdtemp(join(tmpdir(), 'ownership-'));
-  const app = createApp({ pool: db, queue: { add: async () => {} }, uploadDir, apiTokens: { [alice]: 'alice', [bob]: 'bob' } });
+  const app = createApp({ pool: db, queue: { add: async () => {} }, uploadDir, apiTokens: { [alice]: 'alice', [bob]: 'bob' }, ...overrides });
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;

@@ -230,3 +230,12 @@ POST `/compare` accepts two ordered `ids` (before, after) and returns documented
 medicine differences with source references. GET `/api/v1/medical-history` uses
 the same paginated filters. Create/update/delete write metadata-only audit events
 atomically with the record mutation. This stores records; it does not prescribe.
+
+POST `/api/v1/documents/:id/extract` returns a validated prescription draft from
+an owned, completed document's OCR text. It never saves a prescription. The
+response marks all extraction as requiring verification and includes uncertainty
+warnings. OpenAI and Gemini use constrained structured extraction. The local
+fallback accepts only clearly labelled synthetic examples (`Doctor:`, `Date:`,
+`Medicine: Example | Dosage: ...`); it does not parse handwriting or infer missing
+fields. If no medicines can be extracted, the API returns a null draft for manual
+entry. LLM failures return an error rather than fabricated records.

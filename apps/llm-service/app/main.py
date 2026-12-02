@@ -179,3 +179,16 @@ def chat(payload: ChatPayload):
             value = fields.get(key)
             return {'answer': str(value) if value is not None else 'This information is not available in the extracted invoice.', 'provider': 'local'}
     return {'answer': 'Configure GEMINI_API_KEY or OPENAI_API_KEY to ask free-form questions. Without a key, I can answer basic questions about invoice number, vendor, date, tax, subtotal and total.', 'provider': 'local'}
+
+@app.post('/extract-prescription')
+def prescription_extract(payload: Payload):
+    if not payload.text.strip():
+        raise HTTPException(400, 'text is required')
+    if len(payload.text) > 100000:
+        raise HTTPException(413, 'OCR text is too large')
+    from app.medical import extract_prescription
+    try:
+        return {'draft': extract_prescription(payload.text, provider_name(), gemini_generate),
+                'provider': provider_name(), 'requiresVerification': True}
+    except Exception:
+        raise HTTPException(502, 'Prescription extraction failed; review the source document')
