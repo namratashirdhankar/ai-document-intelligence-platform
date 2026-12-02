@@ -1,4 +1,5 @@
 import express from 'express';
+import { RetrievalService } from './retrieval/service.js';
 import { prescriptionRoutes } from './prescriptions/routes.js';
 import { PrescriptionRepository } from './prescriptions/repository.js';
 import { uuid, prescription } from './prescriptions/validation.js';
@@ -11,7 +12,7 @@ import path from 'path';
 import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
 
-export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(process.env.API_TOKENS || '{}'), fetchFn = fetch }) {
+export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(process.env.API_TOKENS || '{}'), fetchFn = fetch, embeddingProvider }) {
   fs.mkdirSync(uploadDir, { recursive: true });
   const upload = multer({ dest: uploadDir, limits: { fileSize: 10 * 1024 * 1024 } });
   const app = express();
@@ -20,6 +21,12 @@ export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(proce
 
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
   app.use(authentication(apiTokens));
+  const retrieval = new RetrievalService(pool, embeddingProvider);
+  app.post('/api/v1/documents/:id/index', requireOwner, async (req,res) => res.json(await retrieval.index(req.ownerId,req.params.id)));
+  app.post('/api/v1/search/semantic', requireOwner, async (req,res) => {
+    if (!req.body || Object.keys(req.body).some(key=>!['query','limit','mode'].includes(key))) return res.status(400).json({error:'invalid retrieval input'});
+    res.json(await retrieval.search(req.ownerId, req.body));
+  });
   app.use(['/prescriptions', '/api/v1/prescriptions'], prescriptionRoutes(pool));
   app.get(['/medical-history', '/api/v1/medical-history'], requireOwner, async (req, res) => {
     res.json(await new PrescriptionRepository(pool).search(req.ownerId, filters(req.query)));

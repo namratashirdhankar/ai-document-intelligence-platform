@@ -239,3 +239,19 @@ fallback accepts only clearly labelled synthetic examples (`Doctor:`, `Date:`,
 `Medicine: Example | Dosage: ...`); it does not parse handwriting or infer missing
 fields. If no medicines can be extracted, the API returns a null draft for manual
 entry. LLM failures return an error rather than fabricated records.
+
+## Semantic and hybrid retrieval
+
+`POST /api/v1/documents/:id/index` indexes an owned, processed document. Configure
+`OPENAI_API_KEY` in the API service and optionally `EMBEDDING_MODEL` (default
+`text-embedding-3-small`). Indexing uses overlapping OCR chunks and real embeddings;
+reindexing replaces chunk content without duplicates. `POST /api/v1/search/semantic`
+accepts `{ "query": "...", "mode": "hybrid", "limit": 5 }`. Modes are `semantic`,
+`hybrid` and `keyword`. Results include original document/chunk references. Deleted
+prescription sources are excluded. Semantic/hybrid modes fail explicitly when no
+embedding provider is configured; keyword mode uses already indexed text.
+
+The initial implementation stores vectors as PostgreSQL arrays and computes exact
+cosine similarity, combining keyword and vector ranks for hybrid search. It is
+appropriate for a small portfolio dataset. Move to pgvector/HNSW before large-scale
+indexing; this implementation does not claim approximate-nearest-neighbor indexing.
