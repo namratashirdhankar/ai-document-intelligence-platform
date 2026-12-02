@@ -24,4 +24,9 @@ export class PrescriptionRepository {
     })) throw failure(409, 'a different prescription already exists for this document');
     return { created: false, record };
   }
+  async get(owner, id) {
+    const { rows } = await this.pool.query('SELECT * FROM prescriptions WHERE id=$1 AND owner_id=$2 AND deleted_at IS NULL', [id, owner]);
+    if (!rows.length) throw failure(404, 'prescription not found');
+    return rows[0];
+  }
 }
