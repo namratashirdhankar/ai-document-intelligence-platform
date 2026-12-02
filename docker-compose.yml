@@ -49,6 +49,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql://app:app@postgres:5432/documents}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       UPLOAD_DIR: ${UPLOAD_DIR:-/data/uploads}
+      API_TOKENS: ${API_TOKENS:-}
       PORT: 3000
       LLM_URL: http://llm-service:8001
     ports:

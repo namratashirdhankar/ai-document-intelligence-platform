@@ -14,6 +14,7 @@ export async function initDb() {
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`);
-  const migration = await readFile(new URL('../migrations/001_prescriptions.sql', import.meta.url), 'utf8');
-  await pool.query(migration);
+  for (const file of ['001_prescriptions.sql', '002_document_ownership.sql']) {
+    await pool.query(await readFile(new URL(`../migrations/${file}`, import.meta.url), 'utf8'));
+  }
 }
