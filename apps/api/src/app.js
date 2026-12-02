@@ -1,5 +1,8 @@
 import express from 'express';
 import { prescriptionRoutes } from './prescriptions/routes.js';
+import { PrescriptionRepository } from './prescriptions/repository.js';
+import { filters } from './prescriptions/validation.js';
+import { requireOwner } from './security/auth.js';
 import { authentication } from './security/auth.js';
 import cors from 'cors';
 import multer from 'multer';
@@ -17,8 +20,11 @@ export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(proce
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
   app.use(authentication(apiTokens));
   app.use(['/prescriptions', '/api/v1/prescriptions'], prescriptionRoutes(pool));
+  app.get(['/medical-history', '/api/v1/medical-history'], requireOwner, async (req, res) => {
+    res.json(await new PrescriptionRepository(pool).search(req.ownerId, filters(req.query)));
+  });
 
-  app.post('/documents', upload.single('file'), async (req, res, next) => {
+  app.post(['/documents', '/api/v1/documents'], upload.single('file'), async (req, res, next) => {
     try {
       if (!req.file) return res.status(400).json({ error: 'file is required' });
       const id = uuidv4();
@@ -34,7 +40,7 @@ export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(proce
     } catch (e) { next(e); }
   });
 
-  app.get('/documents/:id', async (req, res, next) => {
+  app.get(['/documents/:id', '/api/v1/documents/:id'], async (req, res, next) => {
     try {
       const { rows } = await pool.query('SELECT id, original_name, status, result, error, created_at, updated_at FROM documents WHERE id=$1 AND owner_id IS NOT DISTINCT FROM $2', [req.params.id, req.ownerId]);
       if (!rows[0]) return res.status(404).json({ error: 'not found' });
@@ -42,14 +48,14 @@ export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(proce
     } catch (e) { next(e); }
   });
 
-  app.get('/documents', async (req, res, next) => {
+  app.get(['/documents', '/api/v1/documents'], async (req, res, next) => {
     try {
       const { rows } = await pool.query('SELECT id, original_name, status, result, error, created_at, updated_at FROM documents WHERE owner_id IS NOT DISTINCT FROM $1 ORDER BY created_at DESC LIMIT 100', [req.ownerId]);
       res.json(rows);
     } catch (e) { next(e); }
   });
 
-  app.post('/documents/:id/chat', async (req, res, next) => {
+  app.post(['/documents/:id/chat', '/api/v1/documents/:id/chat'], async (req, res, next) => {
     try {
       const question = typeof req.body?.question === 'string' ? req.body.question.trim() : '';
       if (!question || question.length > 2000) return res.status(400).json({ error: 'question must be 1-2000 characters' });
