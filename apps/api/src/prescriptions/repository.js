@@ -29,4 +29,16 @@ export class PrescriptionRepository {
     if (!rows.length) throw failure(404, 'prescription not found');
     return rows[0];
   }
+  async search(owner, f) {
+    const values = [owner], where = ['p.owner_id=$1', 'p.deleted_at IS NULL'];
+    const add = (sql, value) => { values.push(value); where.push(sql.replace('?', '$'+values.length)); };
+    if (f.medicine) add("EXISTS (SELECT 1 FROM jsonb_array_elements(p.medicines) m WHERE m->>'name' ILIKE ?)", '%'+literal(f.medicine)+'%');
+    if (f.doctor) add('p.doctor_name ILIKE ?', '%'+literal(f.doctor)+'%');
+    if (f.fromDate) add('p.prescription_date >= ?', f.fromDate);
+    if (f.toDate) add('p.prescription_date <= ?', f.toDate);
+    values.push(f.limit + 1, f.offset);
+    const { rows } = await this.pool.query(`SELECT p.* FROM prescriptions p WHERE ${where.join(' AND ')}
+      ORDER BY p.prescription_date DESC NULLS LAST, p.created_at DESC, p.id LIMIT $${values.length-1} OFFSET $${values.length}`, values);
+    return { records: rows.slice(0, f.limit), limit: f.limit, offset: f.offset, hasMore: rows.length > f.limit };
+  }
 }
