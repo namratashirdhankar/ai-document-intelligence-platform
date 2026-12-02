@@ -12,7 +12,7 @@ import path from 'path';
 import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
 
-export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(process.env.API_TOKENS || '{}'), fetchFn = fetch, embeddingProvider }) {
+export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(process.env.API_TOKENS || '{}'), fetchFn = fetch, embeddingProvider, sourceStorage }) {
   fs.mkdirSync(uploadDir, { recursive: true });
   const upload = multer({ dest: uploadDir, limits: { fileSize: 10 * 1024 * 1024 } });
   const app = express();
@@ -39,9 +39,10 @@ export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(proce
       const ext = path.extname(req.file.originalname || '');
       const finalPath = path.join(uploadDir, `${id}${ext}`);
       fs.renameSync(req.file.path, finalPath);
+      const storageKey = sourceStorage && req.ownerId ? await sourceStorage.put(id, finalPath) : null;
       await pool.query(
-        'INSERT INTO documents (id, original_name, file_path, status, owner_id) VALUES ($1,$2,$3,$4,$5)',
-        [id, req.file.originalname, finalPath, 'queued', req.ownerId]
+        'INSERT INTO documents (id, original_name, file_path, status, owner_id, storage_key) VALUES ($1,$2,$3,$4,$5,$6)',
+        [id, req.file.originalname, finalPath, 'queued', req.ownerId, storageKey]
       );
       await queue.add('process-document', { documentId: id, filePath: finalPath }, { attempts: 3, backoff: { type: 'exponential', delay: 1000 } });
       res.status(202).json({ id, status: 'queued' });
@@ -61,6 +62,17 @@ export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(proce
       const { rows } = await pool.query('SELECT id, original_name, status, result, error, created_at, updated_at FROM documents WHERE owner_id IS NOT DISTINCT FROM $1 ORDER BY created_at DESC LIMIT 100', [req.ownerId]);
       res.json(rows);
     } catch (e) { next(e); }
+  });
+
+  app.get('/api/v1/documents/:id/source', requireOwner, async (req,res) => {
+    const { rows } = await pool.query('SELECT original_name,file_path,storage_key FROM documents WHERE id=$1 AND owner_id=$2',[uuid(req.params.id),req.ownerId]);
+    if(!rows.length) return res.status(404).json({error:'document not found'});
+    res.attachment(rows[0].original_name);res.set('X-Content-Type-Options','nosniff');
+    if(rows[0].storage_key){
+      if(!sourceStorage) return res.status(503).json({error:'source storage unavailable'});
+      const stream=await sourceStorage.get(rows[0].storage_key);
+      stream.on('error',()=>res.destroy());stream.pipe(res);
+    }else res.sendFile(path.resolve(rows[0].file_path));
   });
 
   app.post(['/documents/:id/extract', '/api/v1/documents/:id/extract'], requireOwner, async (req,res) => {
