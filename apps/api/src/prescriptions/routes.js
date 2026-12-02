@@ -10,5 +10,6 @@ export function prescriptionRoutes(pool) {
     const result = await repository.create(req.ownerId, prescription(req.body));
     res.status(result.created ? 201 : 200).json(result.record);
   });
+  router.get('/:id', async (req,res) => res.json(await repository.get(req.ownerId,uuid(req.params.id))));
   return router;
 }
