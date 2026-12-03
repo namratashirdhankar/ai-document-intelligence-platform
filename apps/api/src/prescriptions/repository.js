@@ -41,4 +41,18 @@ export class PrescriptionRepository {
       ORDER BY p.prescription_date DESC NULLS LAST, p.created_at DESC, p.id LIMIT $${values.length-1} OFFSET $${values.length}`, values);
     return { records: rows.slice(0, f.limit), limit: f.limit, offset: f.offset, hasMore: rows.length > f.limit };
   }
+  async update(owner, id, version, data) {
+    const values = [id, owner, version];
+    const sets = Object.entries(data).map(([key,value]) => {
+      values.push(key === 'medicines' ? JSON.stringify(value) : value);
+      return `${key}=$${values.length}`;
+    });
+    const { rows } = await this.pool.query(`WITH changed AS (
+      UPDATE prescriptions SET ${sets.join(',')}, version=version+1, updated_at=now()
+      WHERE id=$1 AND owner_id=$2 AND version=$3 AND deleted_at IS NULL RETURNING *
+    ), audit AS (INSERT INTO medical_audit_logs(owner_id,record_id,action,version)
+      SELECT owner_id,id,'update',version FROM changed) SELECT * FROM changed`, values);
+    if (!rows.length) { await this.get(owner, id); throw failure(409, 'prescription has changed; reload and retry'); }
+    return rows[0];
+  }
 }

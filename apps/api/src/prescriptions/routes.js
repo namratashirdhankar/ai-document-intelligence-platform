@@ -12,5 +12,9 @@ export function prescriptionRoutes(pool) {
   });
   router.get('/:id', async (req,res) => res.json(await repository.get(req.ownerId,uuid(req.params.id))));
   router.get('/', async (req,res) => res.json(await repository.search(req.ownerId, filters(req.query))));
+  router.patch('/:id', async (req,res) => {
+    const data = prescription(req.body,true);
+    res.json(await repository.update(req.ownerId,uuid(req.params.id),req.body.version,data));
+  });
   return router;
 }
