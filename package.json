@@ -1,8 +1,14 @@
 {
   "name": "ai-document-intelligence-platform",
   "private": true,
-  "workspaces": ["apps/api", "apps/worker"],
+  "workspaces": [
+    "apps/api",
+    "apps/worker"
+  ],
   "scripts": {
     "test": "npm run test -w apps/api && npm run test -w apps/worker"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1"
   }
 }

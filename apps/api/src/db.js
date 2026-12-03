@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 const { Pool } = pg;
 export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -13,4 +14,7 @@ export async function initDb() {
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`);
+  for (const file of ['001_prescriptions.sql', '002_document_ownership.sql']) {
+    await pool.query(await readFile(new URL(`../migrations/${file}`, import.meta.url), 'utf8'));
+  }
 }
