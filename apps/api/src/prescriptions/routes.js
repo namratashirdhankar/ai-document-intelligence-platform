@@ -11,5 +11,6 @@ export function prescriptionRoutes(pool) {
     res.status(result.created ? 201 : 200).json(result.record);
   });
   router.get('/:id', async (req,res) => res.json(await repository.get(req.ownerId,uuid(req.params.id))));
+  router.get('/', async (req,res) => res.json(await repository.search(req.ownerId, filters(req.query))));
   return router;
 }
