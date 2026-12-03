@@ -255,3 +255,15 @@ The initial implementation stores vectors as PostgreSQL arrays and computes exac
 cosine similarity, combining keyword and vector ranks for hybrid search. It is
 appropriate for a small portfolio dataset. Move to pgvector/HNSW before large-scale
 indexing; this implementation does not claim approximate-nearest-neighbor indexing.
+
+## Original documents and S3
+
+Owned originals can be downloaded through authenticated
+`GET /api/v1/documents/:id/source`. Set `S3_BUCKET` and `AWS_REGION` to retain
+private AES256-encrypted source copies in S3; the API uses the AWS default
+credential chain (an IAM role is preferred). No public ACL or permanent public
+URL is created. Without S3, originals stay on the shared upload volume. The
+worker continues using that shared volume as its processing spool. S3 failure
+fails the upload rather than claiming the source was persisted. Synthetic tests
+verify ownership and SDK command parameters; live S3 access needs deployment
+credentials and has not been exercised locally.

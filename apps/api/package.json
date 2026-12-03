@@ -2,8 +2,12 @@
   "name": "api",
   "version": "1.0.0",
   "type": "module",
-  "scripts": {"start":"node src/index.js","test":"node --test"},
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test"
+  },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1184.0",
     "bullmq": "^5.58.5",
     "cors": "^2.8.5",
     "express": "^5.1.0",

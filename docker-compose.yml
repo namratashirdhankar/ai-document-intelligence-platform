@@ -51,6 +51,8 @@ services:
       UPLOAD_DIR: ${UPLOAD_DIR:-/data/uploads}
       API_TOKENS: ${API_TOKENS:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
       PORT: 3000
       LLM_URL: http://llm-service:8001
