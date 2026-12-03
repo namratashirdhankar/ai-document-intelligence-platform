@@ -1,6 +1,7 @@
 import express from 'express';
 import { prescriptionRoutes } from './prescriptions/routes.js';
 import { PrescriptionRepository } from './prescriptions/repository.js';
+import { uuid, prescription } from './prescriptions/validation.js';
 import { filters } from './prescriptions/validation.js';
 import { requireOwner } from './security/auth.js';
 import { authentication } from './security/auth.js';
@@ -10,7 +11,7 @@ import path from 'path';
 import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
 
-export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(process.env.API_TOKENS || '{}') }) {
+export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(process.env.API_TOKENS || '{}'), fetchFn = fetch }) {
   fs.mkdirSync(uploadDir, { recursive: true });
   const upload = multer({ dest: uploadDir, limits: { fileSize: 10 * 1024 * 1024 } });
   const app = express();
@@ -53,6 +54,27 @@ export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(proce
       const { rows } = await pool.query('SELECT id, original_name, status, result, error, created_at, updated_at FROM documents WHERE owner_id IS NOT DISTINCT FROM $1 ORDER BY created_at DESC LIMIT 100', [req.ownerId]);
       res.json(rows);
     } catch (e) { next(e); }
+  });
+
+  app.post(['/documents/:id/extract', '/api/v1/documents/:id/extract'], requireOwner, async (req,res) => {
+    const id = uuid(req.params.id);
+    const { rows } = await pool.query('SELECT status, ocr_text FROM documents WHERE id=$1 AND owner_id=$2', [id,req.ownerId]);
+    if (!rows.length) return res.status(404).json({error:'document not found'});
+    if (rows[0].status !== 'completed') return res.status(409).json({error:'document is not processed yet'});
+    const response = await fetchFn(process.env.LLM_URL + '/extract-prescription', {
+      method:'POST', headers:{'content-type':'application/json'},body:JSON.stringify({text:rows[0].ocr_text || ''}),signal:AbortSignal.timeout(60000)
+    });
+    if (!response.ok) return res.status(502).json({error:'prescription extraction unavailable'});
+    const data = await response.json();
+    const { uncertainFields = [], ...fields } = data.draft || {};
+    if (!Array.isArray(fields.medicines) || fields.medicines.length === 0) {
+      return res.json({documentId:id,draft:null,requiresVerification:true,warnings:['No medicines could be reliably extracted. Enter details from the source document.']});
+    }
+    // Validate provider output before exposing a draft. Ownership and status cannot come from the model.
+    prescription({ ...fields, documentId:id, verificationStatus:'pending' });
+    res.json({ documentId:id, draft:{...fields,documentId:id,verificationStatus:'pending'},
+      warnings:Array.isArray(uncertainFields) ? uncertainFields : [], requiresVerification:true,
+      source:{documentId:id},provider:data.provider });
   });
 
   app.post(['/documents/:id/chat', '/api/v1/documents/:id/chat'], async (req, res, next) => {
