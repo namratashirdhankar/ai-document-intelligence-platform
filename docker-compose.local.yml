@@ -1,0 +1,9 @@
+# Loopback-only port bindings for local use (requires Docker Compose v2.24.4+ for !override).
+# Usage: docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+services:
+  api:
+    ports: !override
+      - "127.0.0.1:3000:3000"
+  frontend:
+    ports: !override
+      - "127.0.0.1:8080:80"

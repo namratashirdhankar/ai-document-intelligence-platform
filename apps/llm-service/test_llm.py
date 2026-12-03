@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 from app.main import app
 
@@ -37,8 +38,21 @@ def test_extract_rejects_empty_text():
 
 
 def test_health_reports_provider(monkeypatch):
-    monkeypatch.setenv('AI_PROVIDER', 'local')
+    for key in ('AI_PROVIDER', 'GEMINI_API_KEY', 'OPENAI_API_KEY'):
+        monkeypatch.delenv(key, raising=False)
     r = client.get('/health')
     assert r.status_code == 200
     assert r.json()['status'] == 'ok'
     assert r.json()['provider'] == 'local'
+
+
+@pytest.mark.parametrize('env, expected', [
+    ({'OPENAI_API_KEY': 'fake'}, 'openai'),
+    ({'AI_PROVIDER': 'local', 'GEMINI_API_KEY': 'fake'}, 'local'),
+])
+def test_health_reports_configured_provider(monkeypatch, env, expected):
+    for key in ('AI_PROVIDER', 'GEMINI_API_KEY', 'OPENAI_API_KEY'):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert client.get('/health').json()['provider'] == expected

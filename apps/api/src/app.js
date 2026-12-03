@@ -11,11 +11,20 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
+import { prescriptionDemoRouter } from './prescription-demo.js';
 
-export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(process.env.API_TOKENS || '{}'), fetchFn = fetch, embeddingProvider, sourceStorage }) {
+export function createApp({
+  pool, queue, uploadDir,
+  apiTokens = JSON.parse(process.env.API_TOKENS || '{}'),
+  fetchFn = fetch, embeddingProvider, sourceStorage,
+  prescriptionDemoEnabled = process.env.ASK_PRESCRIPTIONS_DEMO_ENABLED === 'true',
+  llmUrl = process.env.LLM_URL,
+  fetchDemo = globalThis.fetch,
+}) {
   fs.mkdirSync(uploadDir, { recursive: true });
   const upload = multer({ dest: uploadDir, limits: { fileSize: 10 * 1024 * 1024 } });
   const app = express();
+  app.use('/prescription-demo', prescriptionDemoRouter({ enabled: prescriptionDemoEnabled, llmUrl, fetchDemo }));
   app.use(cors());
   app.use(express.json());
 

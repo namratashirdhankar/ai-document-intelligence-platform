@@ -30,8 +30,12 @@ services:
       retries: 15
 
   llm-service:
-    build: ./apps/llm-service
+    build:
+      context: ./apps/llm-service
+      args:
+        ASK_PRESCRIPTIONS_DEMO_ENABLED: ${ASK_PRESCRIPTIONS_DEMO_ENABLED:-false}
     environment:
+      ASK_PRESCRIPTIONS_DEMO_ENABLED: ${ASK_PRESCRIPTIONS_DEMO_ENABLED:-false}
       AI_PROVIDER: ${AI_PROVIDER:-auto}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
@@ -55,6 +59,7 @@ services:
       AWS_REGION: ${AWS_REGION:-ap-south-1}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
       PORT: 3000
+      ASK_PRESCRIPTIONS_DEMO_ENABLED: ${ASK_PRESCRIPTIONS_DEMO_ENABLED:-false}
       LLM_URL: http://llm-service:8001
     ports:
       - "3000:3000"

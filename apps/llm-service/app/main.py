@@ -2,7 +2,10 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 import os, re, json
 
+from app.prescription_demo import router as prescription_demo_router
+
 app = FastAPI(title='LLM Extraction Service')
+app.include_router(prescription_demo_router)
 
 class Payload(BaseModel):
     text: str
