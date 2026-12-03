@@ -36,8 +36,9 @@ def test_extract_rejects_empty_text():
     assert r.status_code == 400
 
 
-def test_health_reports_provider():
+def test_health_reports_provider(monkeypatch):
+    monkeypatch.setenv('AI_PROVIDER', 'local')
     r = client.get('/health')
     assert r.status_code == 200
     assert r.json()['status'] == 'ok'
-    assert r.json()['provider'] in {'mock', 'openai'}
+    assert r.json()['provider'] == 'local'
