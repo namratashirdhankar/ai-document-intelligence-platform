@@ -1,11 +1,63 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Invoice Intelligence</title>
-<style>
-:root{font-family:system-ui,sans-serif;color:#172338;background:#f3f6fb}*{box-sizing:border-box}body{margin:0}header{background:#14213d;color:white;padding:20px 5vw}main{max-width:1200px;margin:28px auto;padding:0 18px;display:grid;grid-template-columns:1fr 1fr;gap:20px}.panel{background:white;border:1px solid #dde4ee;border-radius:16px;padding:22px;min-width:0;box-shadow:0 2px 8px #15213d0a}h1{margin:0;font-size:24px}h2{margin-top:0;font-size:20px}.muted{color:#61718a}button{background:#2457d6;color:white;border:0;border-radius:9px;padding:11px 16px;cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}input[type=file]{max-width:100%;margin:12px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8fc;padding:16px;border-radius:10px;max-height:400px;overflow:auto}.chat{height:420px;overflow:auto;background:#f6f8fc;padding:14px;border-radius:12px;display:flex;flex-direction:column;gap:12px}.bubble{max-width:90%;padding:11px 14px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}.user{align-self:flex-end;background:#2457d6;color:white}.assistant{align-self:flex-start;background:white;border:1px solid #dce4f0}.compose{display:flex;gap:8px;margin-top:12px}.compose input{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:9px;padding:12px}#status{font-weight:600} @media(max-width:760px){main{grid-template-columns:1fr}.chat{height:320px}}
-</style></head><body><header><h1>Invoice Intelligence</h1><div>OCR extraction and AI document assistant</div></header><main>
-<section class="panel"><h2>Upload invoice</h2><p class="muted">Choose a PDF, PNG or JPG (up to 10 MB).</p><input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"><button id="upload" onclick="upload()">Extract invoice</button><p id="status" role="status">Ready to upload</p><h2>Extracted fields</h2><pre id="out">Upload an invoice to begin.</pre></section>
-<section class="panel"><h2>Ask your invoice</h2><p class="muted">Ask about totals, tax, vendors, dates, or request a summary. Answers are based on this invoice.</p><div id="chat" class="chat" aria-live="polite"><div class="bubble assistant">Upload and process an invoice to start chatting.</div></div><form class="compose" onsubmit="ask(event)"><input id="question" aria-label="Ask a question" placeholder="What is the total including tax?" maxlength="2000" required disabled><button id="send" disabled>Send</button></form><p class="muted" style="font-size:12px">Free-form AI answers use Gemini or OpenAI when configured. Basic field questions work locally.</p></section>
-<section class="panel" id="prescription-demo" hidden>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark"><title>Invoice Intelligence · Documents</title>
+  <script>try{const t=localStorage.getItem('aidoc-theme')||'system';document.documentElement.dataset.theme=t==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t}catch{}</script>
+  <link rel="stylesheet" href="/styles.css?v=20261203-3">
+</head>
+<body>
+<svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+<symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h5"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-2 2v-10a9.5 9.5 0 0 1 19 0Z"/><path d="M7 10h9M7 14h5"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 2.6 6.4L21 12l-6.4 2.6L12 21l-2.6-6.4L3 12l6.4-2.6Z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1.5 1-1.5 1.5-1.5 3M12 17h.01"/></symbol>
+</defs></svg>
+<div class="app-shell">
+  <aside class="sidebar" id="sidebar" aria-label="Main navigation">
+    <a class="brand" href="#documents"><span class="brand-mark"><svg><use href="#i-doc"/></svg></span><span>Invoice<span class="brand-sub">INTELLIGENCE</span></span></a>
+    <div class="workspace"><span class="workspace-avatar">W</span><div>My workspace<small>Local workspace</small></div></div>
+    <button class="primary sidebar-upload" data-upload><svg><use href="#i-plus"/></svg>Upload document</button>
+    <div class="nav-label">WORKSPACE</div>
+    <nav>
+      <a href="#documents" class="nav-item" data-nav="documents"><svg><use href="#i-doc"/></svg>Documents<span id="nav-count" class="nav-count">0</span></a>
+      <a href="#overview" class="nav-item" data-nav="overview"><svg><use href="#i-grid"/></svg>Overview</a>
+      <a href="#help" class="nav-item" data-nav="help"><svg><use href="#i-help"/></svg>How it works</a>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="sidebar-tip"><svg><use href="#i-spark"/></svg><strong>Less typing. More clarity.</strong><p>Turn invoices and receipts into useful answers.</p></div>
+      <label class="theme-control"><svg><use href="#i-sun"/></svg><span>Appearance</span><select id="theme" aria-label="Color theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+      <div class="workspace-footer"><span class="profile-avatar">ME</span><div>Personal workspace<small>Stored on this machine</small></div></div>
+    </div>
+  </aside>
+  <button class="sidebar-backdrop" id="sidebar-backdrop" aria-label="Close navigation" hidden></button>
+  <div class="main-shell">
+    <header class="topbar"><div class="breadcrumb"><button class="icon-button mobile-menu" id="menu" aria-label="Open navigation" aria-expanded="false"><svg><use href="#i-menu"/></svg></button><span>Workspace</span><span class="crumb-divider">/</span><strong id="breadcrumb">Documents</strong></div><span class="workspace-tag">Personal workspace</span></header>
+    <main id="main">
+      <section id="documents-view" class="view">
+        <div class="page-heading"><div><div class="eyebrow">YOUR DOCUMENT WORKSPACE</div><h1>Documents</h1><p>All your invoices. Clear, organized, and ready to explore.</p></div><button class="primary" data-upload><svg><use href="#i-plus"/></svg>Upload document</button></div>
+        <div class="stats-grid" id="document-stats"></div>
+        <section class="panel library-panel" aria-labelledby="library-title">
+          <div class="section-heading"><div><h2 id="library-title">Document library <span class="count-pill" id="library-count">0</span></h2><p>Upload a document, then select it to view details and ask questions.</p></div><button class="secondary compact" id="refresh">Refresh</button></div>
+          <div class="toolbar"><label class="search"><svg><use href="#i-search"/></svg><input type="search" id="search" placeholder="Search by document name…" aria-label="Search documents"></label><label class="filter-label"><span class="sr-only">Filter by status</span><select id="filter"><option value="all">All statuses</option><option value="completed">Ready</option><option value="processing">Processing</option><option value="queued">Queued</option><option value="failed">Needs attention</option></select></label></div>
+          <div id="library-message" role="status" class="library-message" hidden></div>
+          <div class="table-scroll"><table><thead><tr><th scope="col">Document name</th><th scope="col">Status</th><th scope="col">Date added</th><th scope="col" class="amount-column">Total extracted</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead><tbody id="document-rows"></tbody></table></div>
+          <div id="library-empty" class="empty-state" hidden><div class="empty-icon"><svg><use href="#i-doc"/></svg></div><h3 id="empty-title">Your first document starts here</h3><p id="empty-copy">Upload an invoice or receipt. We’ll extract the details so you can skip the manual entry.</p><button class="primary" data-upload>Upload a document</button></div>
+          <div class="table-footer"><span id="visible-count">Loading documents…</span><span>PDF, PNG & JPG supported</span></div>
+        </section>
+        <div class="bottom-note"><svg><use href="#i-spark"/></svg><span>A document is more than a file. Open one to find totals, review details, or ask a question.</span></div>
+      </section>
+      <section id="overview-view" class="view" hidden><div class="page-heading"><div><div class="eyebrow">AT A GLANCE</div><h1>Workspace overview</h1><p>A quick look at your document activity.</p></div><button class="primary" data-upload><svg><use href="#i-plus"/></svg>Upload document</button></div><div class="stats-grid" id="overview-stats"></div><div class="panel overview-card"><span class="feature-icon"><svg><use href="#i-doc"/></svg></span><h2>Everything starts with a document</h2><p>View your library, check processing status, and explore extracted invoice details in one place.</p><a class="primary button-link" href="#documents">Open document library</a></div></section>
+      <section id="help-view" class="view" hidden><div class="page-heading"><div><div class="eyebrow">A LITTLE GUIDANCE</div><h1>From document to answers</h1><p>Three simple steps to make paperwork easier.</p></div></div><div class="help-grid"><article class="panel help-card"><span class="feature-icon"><svg><use href="#i-upload"/></svg></span><h2>Upload your document</h2><p>Choose a clear invoice or receipt as a PDF, PNG, or JPG, up to 10 MB. Drag it into the upload window or browse your files.</p></article><article class="panel help-card"><span class="feature-icon"><svg><use href="#i-doc"/></svg></span><h2>Review the details</h2><p>We read the document and extract available fields. Select a document in your library to check the results against the source.</p></article><article class="panel help-card"><span class="feature-icon"><svg><use href="#i-chat"/></svg></span><h2>Ask a question</h2><p>Ask for the invoice number, total, or a summary. Basic field questions work locally; free-form answers need an AI provider configured.</p></article></div><div class="panel help-note"><h2>A few helpful things to know</h2><p>Missing details appear as “Not found.” Always check extracted values before using them. Uploaded documents and results are kept in this app’s local Docker storage.</p><p>If processing fails, check that the file is readable and try uploading it again. Refresh the library to check a document that is still processing.</p></div><div id="demo-container"><section class="panel" id="prescription-demo" hidden>
   <h2>Ask My Prescriptions — synthetic demo</h2>
   <p class="muted">This read-only demo uses Alice’s fictional records, not your prescriptions. Do not enter personal or health information. Not medical advice.</p>
   <div id="prescription-chat" class="chat" role="log" aria-label="Synthetic prescription chat">
@@ -15,50 +67,18 @@
     <input id="prescription-question" aria-label="Ask about fictional prescriptions" placeholder="When is the next recorded follow-up?" maxlength="2000" required disabled>
     <button id="prescription-send" disabled>Send</button>
   </form>
-</section></main>
-<script>
-let documentId=null;
-const $=id=>document.getElementById(id);
-function message(role,text){const el=document.createElement('div');el.className='bubble '+role;el.textContent=text;$('chat').append(el);$('chat').scrollTop=$('chat').scrollHeight}
-async function jsonResponse(url,options){const r=await fetch(url,options);const data=await r.json();if(!r.ok)throw new Error(data.error||'Request failed');return data}
-async function upload(){const f=$('file').files[0];if(!f)return;documentId=null;$('question').disabled=true;$('send').disabled=true;$('upload').disabled=true;$('out').textContent='Processing...';$('status').textContent='Uploading...';$('chat').replaceChildren();try{const fd=new FormData();fd.append('file',f);const data=await jsonResponse('/api/documents',{method:'POST',body:fd});documentId=data.id;for(let i=0;i<80;i++){await new Promise(r=>setTimeout(r,1500));const result=await jsonResponse('/api/documents/'+encodeURIComponent(documentId));$('status').textContent='Status: '+result.status;$('out').textContent=JSON.stringify(result.result||{status:result.status,error:result.error},null,2);if(result.status==='completed'){$('question').disabled=false;$('send').disabled=false;message('assistant','Invoice processed. Ask me a question!');return}if(result.status==='failed')throw new Error(result.error||'Processing failed')}throw new Error('Processing timed out. Please check again later.')}catch(e){$('status').textContent='Error: '+e.message;message('assistant',e.message)}finally{$('upload').disabled=false}}
-async function ask(event){event.preventDefault();if(!documentId)return;const question=$('question').value.trim();if(!question)return;$('question').value='';message('user',question);$('send').disabled=true;try{const data=await jsonResponse('/api/documents/'+encodeURIComponent(documentId)+'/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question})});message('assistant',data.answer)}catch(e){message('assistant','Unable to answer: '+e.message)}finally{$('send').disabled=false;$('question').focus()}}
-function prescriptionMessage(role,text){
-  const chat=$('prescription-chat');
-  const bubble=document.createElement('div');
-  bubble.className='bubble '+role;
-  bubble.textContent=text;
-  chat.append(bubble);
-  chat.scrollTop=chat.scrollHeight;
-  return bubble;
-}
-$('prescription-compose').addEventListener('submit', async event=>{
-  event.preventDefault();
-  const input=$('prescription-question'), send=$('prescription-send');
-  if(send.disabled)return;
-  const question=input.value.trim();
-  if(!question)return;
-  input.value='';
-  send.disabled=true;
-  prescriptionMessage('user',question);
-  const reply=prescriptionMessage('assistant','Checking fictional records…');
-  try{
-    const {answer,sourceRecordIds}=await jsonResponse('/api/prescription-demo/chat',{
-      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question})
-    });
-    reply.textContent=answer+'\n\nSource records: '+(sourceRecordIds.join(', ')||'none');
-  }catch(e){
-    reply.textContent='Unable to answer: '+e.message;
-  }finally{
-    $('prescription-chat').scrollTop=$('prescription-chat').scrollHeight;
-    send.disabled=false;
-    input.focus();
-  }
-});
-jsonResponse('/api/prescription-demo/status').then(({enabled})=>{
-  if(enabled!==true)return;
-  $('prescription-demo').hidden=false;
-  $('prescription-question').disabled=false;
-  $('prescription-send').disabled=false;
-}).catch(()=>{});
-</script></body></html>
+</section></div></section>
+      <section id="detail-view" class="view" hidden>
+        <button class="text-button" id="back">Back to documents</button>
+        <div class="page-heading detail-heading"><div><div class="eyebrow">DOCUMENT DETAILS</div><h1 id="detail-name">Document</h1><p id="detail-meta"></p></div><span id="detail-status"></span></div>
+        <div id="detail-notice" class="notice" role="status" hidden></div>
+        <div class="detail-grid"><section class="panel fields-panel"><div class="section-heading"><div><h2>Extracted details</h2><p>Key information found in this document.</p></div><button class="secondary compact" id="copy" disabled>Copy JSON</button></div><dl id="fields" class="fields"></dl><div class="summary-section" id="summary-section" hidden><h3>Document summary</h3><p id="summary"></p></div><details class="raw-details"><summary>View extracted JSON</summary><pre id="raw-result">No results yet.</pre></details></section>
+        <section class="panel assistant-panel"><div class="section-heading"><span class="feature-icon small"><svg><use href="#i-spark"/></svg></span><div><h2>Ask your document</h2><p>Answers grounded in this document.</p></div></div><div id="chat" class="chat" role="log" aria-label="Document conversation"></div><div class="suggestions" id="suggestions"><button data-question="What is the total?">What’s the total?</button><button data-question="What is the invoice number?">Invoice number</button><button data-question="Summarize this document">Summarize</button></div><form id="ask-form" class="compose"><label class="sr-only" for="question">Ask about this document</label><input id="question" placeholder="Ask about this document…" maxlength="2000" required disabled><button id="send" class="primary" disabled>Ask</button></form><p class="chat-note">Check important details against your original document.</p></section></div>
+      </section>
+    </main>
+  </div>
+</div>
+<dialog id="upload-dialog" aria-labelledby="upload-title"><div class="dialog-heading"><div><span class="eyebrow">ADD TO YOUR LIBRARY</span><h2 id="upload-title">Upload a document</h2></div><button class="icon-button" id="close-upload" aria-label="Close upload"><svg><use href="#i-close"/></svg></button></div><p class="dialog-intro">Get the details out of your invoices and receipts.</p><label id="dropzone" class="dropzone" for="file"><input id="file" type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"><span class="upload-icon"><svg><use href="#i-upload"/></svg></span><strong>Drop your document here</strong><span>or <span class="browse-link">browse files</span></span><small>PDF, PNG or JPG · Up to 10 MB</small></label><div id="selected-file" class="selected-file" hidden><span class="file-icon"><svg><use href="#i-doc"/></svg></span><div><strong id="selected-name"></strong><small id="selected-size"></small></div><button class="text-button" id="change-file">Change</button></div><div id="upload-status" role="status" class="upload-status"></div><div class="dialog-footer"><button class="secondary" id="cancel-upload">Cancel</button><button class="primary" id="upload" disabled><svg><use href="#i-spark"/></svg>Upload & extract</button></div></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="/app.js?v=20261203-3"></script>
+</body></html>
