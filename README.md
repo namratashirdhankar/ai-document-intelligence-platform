@@ -195,3 +195,19 @@ CI runs:
 - KEDA worker scaling based on queue depth
 - Dead-letter queue and replay tooling
 - Helm chart and dev/staging overlays
+
+## Authenticated document ownership
+
+Set `API_TOKENS` to a JSON object mapping independently generated random bearer
+tokens (at least 32 characters) to stable user IDs. Provision these outside source
+control, use HTTPS, and send `Authorization: Bearer <token>` on API calls. This is
+a service-token foundation; browser login and token issuance are not implemented.
+The server derives ownership from the validated token, never a request body or LLM.
+Invalid credentials return 401. Owned documents are visible only to their owner
+(including listing and chat). Existing anonymous invoice demo records stay separate
+and remain accessible without a token. Never upload medical records anonymously.
+No existing documents are automatically claimed by a user.
+
+Startup applies additive SQL migrations. Ownership tests execute these migrations
+and real PostgreSQL queries through PGlite, including repeated startup and
+cross-user access attempts. Run `npm test` from the repository root.
