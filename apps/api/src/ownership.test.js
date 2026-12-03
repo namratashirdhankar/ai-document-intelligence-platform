@@ -6,25 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from './app.js';
 
-const alice = 'a'.repeat(40), bob = 'b'.repeat(40);
-export async function fixture(fn) {
-  const db = new PGlite();
-  await db.exec(`CREATE TABLE documents (id UUID PRIMARY KEY, original_name TEXT NOT NULL,
-    file_path TEXT NOT NULL, status TEXT NOT NULL, ocr_text TEXT, result JSONB, error TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now());`);
-  for (const migration of ['001_prescriptions.sql', '002_document_ownership.sql']) {
-    const sql = await readFile(new URL(`../migrations/${migration}`, import.meta.url), 'utf8');
-    await db.exec(sql);
-    await db.exec(sql); // startup migrations must be repeatable
-  }
-  const uploadDir = await mkdtemp(join(tmpdir(), 'ownership-'));
-  const app = createApp({ pool: db, queue: { add: async () => {} }, uploadDir, apiTokens: { [alice]: 'alice', [bob]: 'bob' } });
-  const server = app.listen(0, '127.0.0.1');
-  await new Promise(resolve => server.once('listening', resolve));
-  const base = `http://127.0.0.1:${server.address().port}`;
-  try { await fn({ db, base, alice, bob }); }
-  finally { await new Promise(resolve => server.close(resolve)); await db.close(); await rm(uploadDir, { recursive: true, force: true }); }
-}
+import { fixture } from './fixture.js';
 
 test('owned and anonymous documents remain isolated across list, read and chat', async () => {
   await fixture(async ({ base, alice, bob }) => {
