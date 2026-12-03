@@ -1,4 +1,5 @@
 import express from 'express';
+import { prescriptionRoutes } from './prescriptions/routes.js';
 import { authentication } from './security/auth.js';
 import cors from 'cors';
 import multer from 'multer';
@@ -15,6 +16,7 @@ export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(proce
 
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
   app.use(authentication(apiTokens));
+  app.use(['/prescriptions', '/api/v1/prescriptions'], prescriptionRoutes(pool));
 
   app.post('/documents', upload.single('file'), async (req, res, next) => {
     try {
@@ -65,6 +67,9 @@ export function createApp({ pool, queue, uploadDir, apiTokens = JSON.parse(proce
     } catch (e) { next(e); }
   });
 
-  app.use((err, _req, res, _next) => res.status(500).json({ error: err.message || 'internal error' }));
+  app.use((err, _req, res, _next) => {
+    const status = err.status || (['23503','23505'].includes(err.code) ? 409 : err.code === '22P02' ? 400 : 500);
+    res.status(status).json({ error: status === 500 ? 'internal error' : err.status ? err.message : status === 400 ? 'invalid input' : 'record conflict' });
+  });
   return app;
 }
