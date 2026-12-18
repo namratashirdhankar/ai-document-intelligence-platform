@@ -155,7 +155,7 @@ OPENROUTER_MODEL=openai/gpt-4o-mini
 # OPENROUTER_BASE_URL=https://openrouter.ai/api/v1  (default)
 ```
 
-`OPENROUTER_MODEL` takes any provider-prefixed OpenRouter model id. OpenRouter does not implement OpenAI's Responses API, so this provider uses Chat Completions with a strict `json_schema` `response_format`. Models that ignore the schema are tolerated: the reply is parsed even when wrapped in code fences or prose, then validated against the same Pydantic schema. Choose a model that supports structured outputs for the most reliable drafts. OpenRouter rate limits and exhausted (free-tier) quota return HTTP 503 `model busy or quota exhausted`; other provider failures return 502. Provider error text and keys are never returned to clients.
+`OPENROUTER_MODEL` takes any provider-prefixed OpenRouter model id. OpenRouter does not implement OpenAI's Responses API, so this provider uses Chat Completions with a strict `json_schema` `response_format`. Models that ignore the schema are tolerated: the reply is parsed even when wrapped in code fences or prose, then validated against the same Pydantic schema. Choose a model that supports structured outputs for the most reliable drafts. OpenRouter rate limits, exhausted (free-tier) quota and upstream 503s return HTTP 503 `model busy or quota exhausted`; a missing `OPENROUTER_API_KEY` or a non-http(s) `OPENROUTER_BASE_URL` returns 503; timeouts return 504; other provider failures return 502. Requests are not retried and time out after 25 s for chat and 50 s for extraction, inside the API's 30 s / 60 s budgets; the API answers 504 `AI service timed out` and passes 503 through. Invoice fields are type-checked: amounts must be numbers (numeric strings are converted), text fields must be strings, anything else becomes null. Provider error text and keys are never returned to clients.
 
 For every provider, prescription drafts turn placeholder strings such as `"None"`, `"null"`, `"N/A"`, `"NA"`, `"nil"`, `"Not specified"`, `"Not mentioned"` and `"-"` into JSON `null`, and medicines whose name is a placeholder are dropped.
 
@@ -309,8 +309,11 @@ degrades instead of failing:
 - if a configured embedding provider fails (rate limit, quota or outage), search
   also falls back, with `"fallback": "embeddings_error"`; indexing returns the error.
 
-Vector search ignores chunks indexed as keyword-only; reindex documents after
-configuring embeddings.
+Once embeddings are configured, hybrid search still includes chunks indexed as
+keyword-only: they are matched by words and scored on the keyword part only
+(vector similarity 0). Semantic search excludes them and reports it:
+`"skipped": { "keywordOnlyChunks": 3, "note": "..." }`. Reindex documents after
+configuring embeddings to give them vectors.
 
 The initial implementation stores vectors as PostgreSQL arrays and computes exact
 cosine similarity, combining keyword and vector ranks for hybrid search. It is

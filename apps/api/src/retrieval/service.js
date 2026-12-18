@@ -13,7 +13,9 @@ export const KEYWORD_ONLY_MODEL='keyword-only';
 export function embeddingConfig(env=process.env){
   const baseUrl=(env.EMBEDDING_BASE_URL||OPENAI_EMBEDDINGS_URL).trim().replace(/\/+$/,'');
   if(!/^https?:\/\/[^\s/]+/i.test(baseUrl)) throw new Error('EMBEDDING_BASE_URL must be an http(s) URL');
-  const key=env.EMBEDDING_API_KEY||(baseUrl===OPENAI_EMBEDDINGS_URL?env.OPENAI_API_KEY:'')||'';
+  // Whitespace-only keys count as unset, so a blank `EMBEDDING_API_KEY= ` never enables embeddings.
+  const clean=v=>(typeof v==='string'?v.trim():'');
+  const key=clean(env.EMBEDDING_API_KEY)||(baseUrl===OPENAI_EMBEDDINGS_URL?clean(env.OPENAI_API_KEY):'');
   return {baseUrl,key,model:env.EMBEDDING_MODEL||'text-embedding-3-small'};
 }
 export function openAIEmbeddings({env=process.env,fetchFn=fetch,...overrides}={}) {
@@ -68,22 +70,34 @@ export class RetrievalService {
       catch(err){if(err.status===502||err.status===503) fallback='embeddings_error'; else throw err;}
       if(fallback) mode='keyword';
     }
+    // Keyword-only chunks (embedding NULL) stay hybrid candidates: they score on the lexical
+    // part only (vector similarity 0, no semantic rank). Semantic mode excludes them and says so.
     const {rows}=await this.pool.query(`WITH candidates AS (
       SELECT c.*,ts_rank_cd(to_tsvector('simple',c.content),plainto_tsquery('simple',$2)) AS lexical,
-      CASE WHEN $3::double precision[] IS NULL THEN 0 ELSE (
+      ($3::double precision[] IS NOT NULL AND c.embedding IS NOT NULL) AS has_vector,
+      CASE WHEN $3::double precision[] IS NULL OR c.embedding IS NULL THEN 0 ELSE (
         SELECT COALESCE(sum(v.a*v.b)/NULLIF(sqrt(sum(v.a*v.a))*sqrt(sum(v.b*v.b)),0),0)
         FROM unnest(c.embedding,$3::double precision[]) AS v(a,b)) END AS cosine
       FROM document_chunks c WHERE c.owner_id=$1
-      AND ($3::double precision[] IS NULL OR (c.embedding_model=$4 AND cardinality(c.embedding)=cardinality($3::double precision[])))
+      AND ($3::double precision[] IS NULL OR ($5='hybrid' AND c.embedding IS NULL)
+        OR (c.embedding_model=$4 AND cardinality(c.embedding)=cardinality($3::double precision[])))
       AND NOT EXISTS(SELECT 1 FROM prescriptions p WHERE p.document_id=c.document_id AND p.deleted_at IS NOT NULL)
     ), ranked AS (
-      SELECT *,row_number() OVER(ORDER BY cosine DESC,document_id,chunk_index) AS semantic_rank,
+      SELECT *,row_number() OVER(PARTITION BY has_vector ORDER BY cosine DESC,document_id,chunk_index) AS semantic_rank,
       row_number() OVER(ORDER BY lexical DESC,document_id,chunk_index) AS keyword_rank FROM candidates
     ) SELECT document_id,chunk_index,content,cosine,lexical,
       CASE WHEN $5='keyword' THEN lexical WHEN $5='semantic' THEN cosine
-        ELSE 1.0/(60+semantic_rank)+CASE WHEN lexical>0 THEN 1.0/(60+keyword_rank) ELSE 0 END END AS score
-      FROM ranked WHERE ($5!='keyword' OR lexical>0) ORDER BY score DESC,document_id,chunk_index LIMIT $6`,[owner,query,vector,this.provider.model,mode,limit]);
+        ELSE CASE WHEN has_vector THEN 1.0/(60+semantic_rank) ELSE 0 END
+          +CASE WHEN lexical>0 THEN 1.0/(60+keyword_rank) ELSE 0 END END AS score
+      FROM ranked WHERE CASE WHEN $5='keyword' THEN lexical>0 WHEN $5='hybrid' THEN has_vector OR lexical>0 ELSE true END
+      ORDER BY score DESC,document_id,chunk_index LIMIT $6`,[owner,query,vector,this.provider.model,mode,limit]);
+    let skipped;
+    if(mode==='semantic'){
+      const {rows:[{n}]}=await this.pool.query(`SELECT count(*)::int AS n FROM document_chunks c WHERE c.owner_id=$1 AND c.embedding IS NULL
+        AND NOT EXISTS(SELECT 1 FROM prescriptions p WHERE p.document_id=c.document_id AND p.deleted_at IS NOT NULL)`,[owner]);
+      if(n>0) skipped={keywordOnlyChunks:n,note:'Keyword-only chunks were excluded from semantic search; use hybrid or keyword mode, or reindex them with embeddings.'};
+    }
     const results=rows.map(r=>({text:r.content,score:Number(r.score),source:{documentId:r.document_id,chunkIndex:r.chunk_index}}));
-    return fallback?{mode,requestedMode,fallback,results}:{mode,results};
+    return {mode,...(fallback?{requestedMode,fallback}:{}),...(skipped?{skipped}:{}),results};
   }
 }

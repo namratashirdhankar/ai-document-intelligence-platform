@@ -42,6 +42,15 @@ def _null_if_placeholder(value):
         return None
     return value
 
+def _unreadable_medicine_warning(medicine):
+    details = []
+    for key in MEDICINE_FIELDS:
+        value = _null_if_placeholder(medicine.get(key))
+        if isinstance(value, str) and value.strip():
+            details.append(f'{key} {value.strip()[:100]}')
+    suffix = f' ({", ".join(details)})' if details else ''
+    return f'A medicine name could not be read{suffix}; enter it from the source document.'
+
 def normalise_draft(data):
     """Turn placeholder strings into null and drop medicines without a real name.
 
@@ -59,12 +68,15 @@ def normalise_draft(data):
     if not isinstance(medicines, list):
         raise ValueError('medicines must be a list')
     cleaned = []
+    unreadable = []
     for medicine in medicines:
         if not isinstance(medicine, dict):
             raise ValueError('each medicine must be an object')
         medicine = dict(medicine)
         name = _null_if_placeholder(medicine.get('name'))
         if name is None:
+            # The API requires a name, so the entry is dropped, but the reviewer is told.
+            unreadable.append(_unreadable_medicine_warning(medicine))
             continue
         medicine['name'] = name.strip() if isinstance(name, str) else name
         for key in MEDICINE_FIELDS:
@@ -75,7 +87,7 @@ def normalise_draft(data):
     if uncertain is None:
         uncertain = []
     if isinstance(uncertain, list):
-        uncertain = [item for item in uncertain if _null_if_placeholder(item) is not None]
+        uncertain = [item for item in uncertain if _null_if_placeholder(item) is not None] + unreadable
     data['uncertainFields'] = uncertain
     return data
 

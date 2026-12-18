@@ -20,7 +20,15 @@ test('embedding config: OpenAI default, explicit endpoint and key precedence', (
   // An OpenAI key is never sent to a non-OpenAI host.
   assert.equal(embeddingConfig({ OPENAI_API_KEY: 'sk-openai', EMBEDDING_BASE_URL: 'https://openrouter.ai/api/v1' }).key, '');
   assert.equal(embeddingConfig({ EMBEDDING_BASE_URL: '' , OPENAI_API_KEY: 'k' }).baseUrl, 'https://api.openai.com/v1');
-  assert.throws(() => embeddingConfig({ EMBEDDING_BASE_URL: 'file:///etc/passwd' }), /http/);
+  for (const bad of ['file:///etc/passwd', 'ftp://example.test/v1', 'not a url', 'https://', 'javascript:alert(1)'])
+    assert.throws(() => embeddingConfig({ EMBEDDING_BASE_URL: bad }), /EMBEDDING_BASE_URL must be an http\(s\) URL/, bad);
+  assert.equal(embeddingConfig({ EMBEDDING_BASE_URL: 'http://gateway.internal:8080/v1' }).baseUrl, 'http://gateway.internal:8080/v1');
+  // Whitespace-only keys are unset: no embeddings, and no fallback to a blank bearer token.
+  assert.equal(embeddingConfig({ EMBEDDING_API_KEY: '   ' }).key, '');
+  assert.equal(embeddingConfig({ EMBEDDING_API_KEY: '  ', OPENAI_API_KEY: 'sk-openai' }).key, 'sk-openai');
+  assert.equal(embeddingConfig({ EMBEDDING_API_KEY: ' sk-emb ' }).key, 'sk-emb');
+  assert.equal(openAIEmbeddings({ env: { EMBEDDING_API_KEY: '  ' } }).available, false);
+  assert.equal(openAIEmbeddings({ env: { OPENAI_API_KEY: '\t' } }).available, false);
 });
 
 test('embeddings call the configured base URL with the configured bearer key', async () => {
@@ -132,4 +140,46 @@ test('HTTP: index and semantic search work without any embedding key', async () 
       assert.deepEqual(other.results, []);
     });
   } finally { process.env = saved; }
+});
+
+test('mixed corpus: hybrid keeps keyword-only chunks as lexical candidates; semantic reports skipping them', async () => {
+  await fixture(async ({ db }) => {
+    // Vector provider: "heart" texts point one way, everything else the other way.
+    const vectors = { model: 'synthetic', available: true, embed: async texts => texts.map(t => t.includes('heart') ? [1, 0, 0] : [0, 1, 0]) };
+    const keywordOnly = openAIEmbeddings({ env: {}, fetchFn: async () => { throw new Error('must not fetch'); } });
+    const vec = randomUUID(), vecMatch = randomUUID(), kw = randomUUID(), kwOther = randomUUID(), bobKw = randomUUID();
+    await seed(db, new RetrievalService(db, vectors), [[vec, 'alice', 'synthetic unrelated record'], [vecMatch, 'alice', 'synthetic metformin vector record']]);
+    await seed(db, new RetrievalService(db, keywordOnly), [[kw, 'alice', 'synthetic metformin dosage record'], [kwOther, 'alice', 'synthetic aspirin record'], [bobKw, 'bob', 'synthetic metformin bob record']]);
+    const service = new RetrievalService(db, vectors);
+
+    const hybrid = await service.search('alice', { query: 'metformin', mode: 'hybrid' });
+    assert.equal(hybrid.mode, 'hybrid');
+    assert.equal(hybrid.fallback, undefined);
+    assert.equal(hybrid.skipped, undefined);
+    const ids = hybrid.results.map(r => r.source.documentId);
+    // Vector + lexical match first; keyword-only lexical match is found; keyword-only non-match is not returned.
+    assert.equal(ids[0], vecMatch);
+    assert.ok(ids.includes(kw), 'keyword-only chunk with the query word is a hybrid candidate');
+    assert.ok(ids.includes(vec), 'vector chunks remain semantic candidates');
+    assert.ok(!ids.includes(kwOther), 'keyword-only chunk without lexical match is not returned');
+    assert.ok(!ids.includes(bobKw), 'owner isolation');
+    const kwResult = hybrid.results.find(r => r.source.documentId === kw);
+    assert.ok(kwResult.score > 0 && kwResult.score <= 1 / 61, 'keyword-only score is the lexical part only');
+    assert.ok(hybrid.results[0].score > kwResult.score);
+
+    const semantic = await service.search('alice', { query: 'metformin', mode: 'semantic' });
+    assert.equal(semantic.mode, 'semantic');
+    assert.deepEqual(new Set(semantic.results.map(r => r.source.documentId)), new Set([vec, vecMatch]));
+    assert.equal(semantic.skipped.keywordOnlyChunks, 2);
+    assert.match(semantic.skipped.note, /keyword-only/i);
+    assert.equal((await service.search('bob', { query: 'metformin', mode: 'semantic' })).skipped.keywordOnlyChunks, 1);
+
+    const keyword = await service.search('alice', { query: 'metformin', mode: 'keyword' });
+    assert.deepEqual(new Set(keyword.results.map(r => r.source.documentId)), new Set([kw, vecMatch]));
+    assert.deepEqual(Object.keys(keyword), ['mode', 'results']);
+
+    // Once everything has vectors, semantic search no longer reports skipped chunks.
+    await service.index('alice', kw); await service.index('alice', kwOther);
+    assert.equal((await service.search('alice', { query: 'metformin', mode: 'semantic' })).skipped, undefined);
+  });
 });

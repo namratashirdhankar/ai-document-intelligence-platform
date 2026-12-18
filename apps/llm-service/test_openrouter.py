@@ -112,7 +112,9 @@ def test_prescription_request_shape(fake_openrouter):
     assert set(item['required']) == set(item['properties'])
     kwargs = fake_openrouter['client_kwargs'][0]
     assert kwargs['base_url'] == 'https://openrouter.ai/api/v1'
-    assert kwargs['max_retries'] == 1
+    # No SDK retries and a 50s budget, so extraction fits inside the API's 60s timeout.
+    assert kwargs['max_retries'] == 0
+    assert kwargs['timeout'] == openrouter.EXTRACTION_TIMEOUT == 50.0
 
 
 def test_model_and_base_url_overrides(fake_openrouter, monkeypatch):
@@ -190,7 +192,8 @@ def test_fenced_prescription_with_placeholders_is_normalised(fake_openrouter):
     assert draft['diagnosis'] is None
     assert draft['notes'] is None
     assert draft['doctorName'] == ' Dr. Synthetic '
-    assert draft['uncertainFields'] == []
+    assert draft['uncertainFields'] == [
+        'A medicine name could not be read (dosage 5 mg); enter it from the source document.']
     assert draft['medicines'] == [{'name': 'Examplemycin', 'dosage': None, 'frequency': None,
                                    'duration': None, 'instructions': None}]
 
@@ -250,10 +253,11 @@ def test_gemini_path_also_normalised():
 
 # ---- error mapping ----
 
-def test_rate_limit_maps_to_503(fake_openrouter):
+@pytest.mark.parametrize('upstream', [429, 503])
+def test_rate_limit_maps_to_503(fake_openrouter, upstream):
     for path, payload in (('/extract-prescription', {'text': 'Rx'}), ('/extract', {'text': 'Invoice'}),
                           ('/chat', {'question': 'total?'})):
-        fake_openrouter['responses'].append((429, {'error': {'code': 429, 'message': 'quota'}}))
+        fake_openrouter['responses'].append((upstream, {'error': {'code': upstream, 'message': f'quota {FAKE_KEY}'}}))
         r = client.post(path, json=payload)
         assert r.status_code == 503, (path, r.text)
         assert 'busy or quota exhausted' in r.json()['detail']
@@ -294,11 +298,121 @@ def test_connection_error_maps_to_502(monkeypatch):
     assert FAKE_KEY not in r.text
 
 
-def test_missing_key_is_502(monkeypatch):
+@pytest.mark.parametrize('key', [None, '', '   '])
+def test_missing_key_is_503_not_configured(monkeypatch, key):
     monkeypatch.setenv('AI_PROVIDER', 'openrouter')
+    if key is not None:
+        monkeypatch.setenv('OPENROUTER_API_KEY', key)
+    for path, body in (('/extract-prescription', {'text': 'Rx'}), ('/extract', {'text': 'x'}),
+                       ('/chat', {'question': 'total?'})):
+        r = client.post(path, json=body)
+        assert r.status_code == 503, (path, r.text)
+        assert 'OPENROUTER_API_KEY is not configured' in r.json()['detail']
+
+
+def test_whitespace_key_does_not_select_openrouter_in_auto(monkeypatch):
+    monkeypatch.setenv('OPENROUTER_API_KEY', '  ')
+    assert main.provider_name() == 'local'
+
+
+@pytest.mark.parametrize('url', ['ftp://openrouter.ai/api/v1', 'file:///etc/passwd', 'openrouter.ai/api/v1',
+                                 'javascript:alert(1)', 'https://'])
+def test_base_url_requires_http_scheme(fake_openrouter, monkeypatch, url):
+    monkeypatch.setenv('OPENROUTER_BASE_URL', url)
     r = client.post('/extract-prescription', json={'text': 'Rx'})
-    assert r.status_code == 502
-    assert 'OPENROUTER_API_KEY' in r.json()['detail']
+    assert r.status_code == 503
+    assert r.json()['detail'] == 'OPENROUTER_BASE_URL must be an http(s) URL'
+    assert fake_openrouter['requests'] == []
+
+
+def test_http_base_url_is_accepted(fake_openrouter, monkeypatch):
+    monkeypatch.setenv('OPENROUTER_BASE_URL', ' http://gateway.internal:8080/v1/ ')
+    fake_openrouter['responses'].append((200, completion('{"medicines": []}')))
+    assert client.post('/extract-prescription', json={'text': 'Rx'}).status_code == 200
+    assert str(fake_openrouter['requests'][0].url) == 'http://gateway.internal:8080/v1/chat/completions'
+
+
+def test_timeout_budgets_fit_inside_api_timeouts(fake_openrouter):
+    # API waits 30s for /chat and 60s for extraction; no SDK retries can stretch that.
+    fake_openrouter['responses'].append((200, completion('ok')))
+    assert client.post('/chat', json={'question': 'total?'}).status_code == 200
+    fake_openrouter['responses'].append((200, completion('{}')))
+    assert client.post('/extract', json={'text': 'x'}).status_code == 200
+    chat_kwargs, extract_kwargs = fake_openrouter['client_kwargs']
+    assert chat_kwargs['timeout'] == openrouter.CHAT_TIMEOUT == 25.0
+    assert extract_kwargs['timeout'] == openrouter.EXTRACTION_TIMEOUT
+    assert chat_kwargs['max_retries'] == extract_kwargs['max_retries'] == 0
+    c = openrouter.client()
+    assert c.max_retries == 0 and c.timeout == 50.0
+
+
+def test_timeout_maps_to_504_with_a_single_attempt(monkeypatch):
+    monkeypatch.setenv('AI_PROVIDER', 'openrouter')
+    monkeypatch.setenv('OPENROUTER_API_KEY', FAKE_KEY)
+    attempts = []
+    real_openai = openai.OpenAI
+
+    def timing_out(request):
+        attempts.append(request)
+        raise httpx.ReadTimeout('timed out', request=request)
+
+    # Production retry setting is kept (not overridden) to prove only one attempt is made.
+    monkeypatch.setattr(openai, 'OpenAI', lambda **kw: real_openai(
+        http_client=httpx.Client(transport=httpx.MockTransport(timing_out)), **kw))
+    for path, body in (('/extract-prescription', {'text': 'Rx'}), ('/chat', {'question': 'q'})):
+        attempts.clear()
+        r = client.post(path, json=body)
+        assert r.status_code == 504, (path, r.text)
+        assert r.json()['detail'] == 'OpenRouter request timed out'
+        assert len(attempts) == 1
+        assert FAKE_KEY not in r.text
+
+
+def test_invoice_extract_coerces_types(fake_openrouter):
+    fake_openrouter['responses'].append((200, completion(json.dumps({
+        'documentType': 'invoice', 'invoiceNumber': 12345, 'vendor': {'name': 'x'},
+        'invoiceDate': ['2026-01-01'], 'currency': True, 'subtotal': '1,000.00', 'tax': '12.50 USD',
+        'total': {'value': 3}, 'summary': None, 'extra': 1}))))
+    r = client.post('/extract', json={'text': 'Invoice'})
+    assert r.status_code == 200, r.text
+    assert r.json() == {'documentType': 'invoice', 'invoiceNumber': '12345', 'vendor': None,
+                        'invoiceDate': None, 'currency': None, 'subtotal': 1000.0, 'tax': None,
+                        'total': None, 'summary': None, 'provider': 'openrouter'}
+
+
+@pytest.mark.parametrize('value, expected', [
+    (12, 12), (12.5, 12.5), ('12.50', 12.5), (' -3 ', -3.0), ('1,234.5', 1234.5), ('+7', 7.0),
+    ('12.50 USD', None), ('1,23', None), ('', None), ('nan', None), ('1e309', None), (True, None),
+    (False, None), (None, None), ([1], None), ({'v': 1}, None), (float('inf'), None),
+])
+def test_coerce_invoice_amounts(value, expected):
+    assert main.coerce_invoice_field('total', value) == expected
+
+
+@pytest.mark.parametrize('value, expected', [
+    ('INV-1', 'INV-1'), ('', ''), (42, '42'), (1.5, '1.5'), (True, None), (None, None),
+    ({'a': 1}, None), (['x'], None),
+])
+def test_coerce_invoice_text(value, expected):
+    assert main.coerce_invoice_field('invoiceNumber', value) == expected
+
+
+def test_all_medicines_unreadable_still_warns(fake_openrouter):
+    fake_openrouter['responses'].append((200, completion(json.dumps({
+        'prescriptionDate': None, 'doctorName': None, 'diagnosis': None, 'notes': None,
+        'medicines': [{'name': 'N/A', 'dosage': '5 mg', 'frequency': 'OD', 'duration': None,
+                       'instructions': None},
+                      {'name': 'Unknown', 'dosage': 'None', 'frequency': None, 'duration': None,
+                       'instructions': None}],
+        'uncertainFields': ['doctorName']}))))
+    r = client.post('/extract-prescription', json={'text': 'Rx'})
+    assert r.status_code == 200, r.text
+    draft = r.json()['draft']
+    assert draft['medicines'] == []
+    assert draft['uncertainFields'] == [
+        'doctorName',
+        'A medicine name could not be read (dosage 5 mg, frequency OD); enter it from the source document.',
+        'A medicine name could not be read; enter it from the source document.']
 
 
 def test_empty_completion_is_502(fake_openrouter):

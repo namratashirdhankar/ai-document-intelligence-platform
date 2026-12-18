@@ -18,21 +18,34 @@ class ProviderError(Exception):
 
 BUSY = ProviderError(503, 'OpenRouter model busy or quota exhausted; retry later')
 
+# Per-request budgets that fit inside the API's own timeouts (30s for /chat, 60s for
+# /extract and /extract-prescription). The SDK does not retry, so these are worst cases.
+CHAT_TIMEOUT = 25.0
+EXTRACTION_TIMEOUT = 50.0
+
 
 def model_name():
     return os.getenv('OPENROUTER_MODEL') or DEFAULT_MODEL
 
 
-def client():
-    key = os.getenv('OPENROUTER_API_KEY')
+def base_url():
+    url = (os.getenv('OPENROUTER_BASE_URL') or '').strip() or DEFAULT_BASE_URL
+    if not re.match(r'^https?://[^\s/]+', url, re.I):
+        raise ProviderError(503, 'OPENROUTER_BASE_URL must be an http(s) URL')
+    return url.rstrip('/')
+
+
+def client(timeout=EXTRACTION_TIMEOUT):
+    key = (os.getenv('OPENROUTER_API_KEY') or '').strip()
     if not key:
-        raise ProviderError(502, 'OpenRouter is selected but OPENROUTER_API_KEY is not configured')
+        raise ProviderError(503, 'OpenRouter is selected but OPENROUTER_API_KEY is not configured')
+    url = base_url()
     from openai import OpenAI
     return OpenAI(
         api_key=key,
-        base_url=os.getenv('OPENROUTER_BASE_URL') or DEFAULT_BASE_URL,
-        timeout=60,
-        max_retries=1,
+        base_url=url,
+        timeout=timeout,
+        max_retries=0,
         default_headers={'X-Title': 'AI Document Intelligence Platform'},
     )
 
@@ -44,7 +57,7 @@ def _status_of(exc):
     return status
 
 
-def complete(messages, schema=None, schema_name='response'):
+def complete(messages, schema=None, schema_name='response', timeout=CHAT_TIMEOUT):
     """Run one chat completion and return the assistant text.
 
     Raw provider exceptions are never surfaced: their text can include request details.
@@ -57,17 +70,17 @@ def complete(messages, schema=None, schema_name='response'):
             'json_schema': {'name': schema_name, 'strict': True, 'schema': schema},
         }
     try:
-        completion = client().chat.completions.create(**kwargs)
+        completion = client(timeout).chat.completions.create(**kwargs)
     except ProviderError:
         raise
     except openai.RateLimitError:
         raise BUSY from None
     except openai.APIStatusError as exc:
-        if _status_of(exc) == 429:
+        if _status_of(exc) in (429, 503):  # rate limited, or no upstream provider available
             raise BUSY from None
         raise ProviderError(502, f'OpenRouter request failed (HTTP {_status_of(exc)})') from None
     except openai.APITimeoutError:
-        raise ProviderError(502, 'OpenRouter request timed out') from None
+        raise ProviderError(504, 'OpenRouter request timed out') from None
     except Exception as exc:  # connection errors, malformed responses
         raise ProviderError(502, f'OpenRouter request failed ({type(exc).__name__})') from None
     # OpenRouter can answer HTTP 200 with an error object instead of choices.
@@ -114,7 +127,7 @@ def complete_json(system, user, schema, schema_name):
     content = complete(
         [{'role': 'system', 'content': system + ' Respond with a single JSON object only.'},
          {'role': 'user', 'content': user}],
-        schema=schema, schema_name=schema_name,
+        schema=schema, schema_name=schema_name, timeout=EXTRACTION_TIMEOUT,
     )
     try:
         return parse_json_object(content)
