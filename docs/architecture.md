@@ -36,10 +36,14 @@ The Docker Compose version uses a named shared upload volume. The Kubernetes exa
 
 ## LLM mode
 
-The extraction service has two modes:
+The extraction service supports these modes:
 
 - **Local fallback**: deterministic regex extraction so the project runs without paid APIs.
 - **OpenAI provider**: enabled when `OPENAI_API_KEY` is set and constrained to a JSON schema.
+- **Gemini provider**: enabled when `GEMINI_API_KEY` is set (JSON response mode).
+- **OpenRouter provider**: enabled when `OPENROUTER_API_KEY` is set (or `AI_PROVIDER=openrouter`); uses Chat Completions with a JSON schema `response_format` and defensive JSON parsing.
+
+`AI_PROVIDER=auto` picks Gemini, then OpenAI, then OpenRouter, then local. Semantic retrieval embeddings are configured separately (`EMBEDDING_*`); without them the API indexes and searches by keyword only.
 
 This keeps the demo reproducible while preserving a real provider integration path.
 

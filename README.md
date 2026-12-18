@@ -132,7 +132,7 @@ GEMINI_API_KEY=your_google_ai_studio_key
 GEMINI_MODEL=gemini-2.5-flash
 ```
 
-The Gemini API key is available at https://aistudio.google.com/api-keys. Keep the real key only in your local `.env` (never commit it). The default `AI_PROVIDER=auto` chooses Gemini if its key is present, otherwise OpenAI if configured, otherwise the limited local fallback. You can explicitly select `gemini`, `openai`, or `local`.
+The Gemini API key is available at https://aistudio.google.com/api-keys. Keep the real key only in your local `.env` (never commit it). The default `AI_PROVIDER=auto` chooses Gemini if its key is present, otherwise OpenAI if configured, otherwise OpenRouter if configured, otherwise the limited local fallback. You can explicitly select `gemini`, `openai`, `openrouter`, or `local`.
 
 To enable the OpenAI provider, set:
 
@@ -143,6 +143,23 @@ OPENAI_MODEL=your_model
 ```
 
 The provider is required to return schema-constrained JSON and is instructed not to invent values missing from OCR text.
+
+### OpenRouter
+
+To use an [OpenRouter](https://openrouter.ai/keys) key for prescription extraction, `/extract` and invoice chat, set in your local `.env` (never commit it):
+
+```env
+AI_PROVIDER=openrouter
+OPENROUTER_API_KEY=your_openrouter_key
+OPENROUTER_MODEL=openai/gpt-4o-mini
+# OPENROUTER_BASE_URL=https://openrouter.ai/api/v1  (default)
+```
+
+`OPENROUTER_MODEL` takes any provider-prefixed OpenRouter model id. OpenRouter does not implement OpenAI's Responses API, so this provider uses Chat Completions with a strict `json_schema` `response_format`. Models that ignore the schema are tolerated: the reply is parsed even when wrapped in code fences or prose, then validated against the same Pydantic schema. Choose a model that supports structured outputs for the most reliable drafts. OpenRouter rate limits and exhausted (free-tier) quota return HTTP 503 `model busy or quota exhausted`; other provider failures return 502. Provider error text and keys are never returned to clients.
+
+For every provider, prescription drafts turn placeholder strings such as `"None"`, `"null"`, `"N/A"`, `"NA"`, `"nil"`, `"Not specified"`, `"Not mentioned"` and `"-"` into JSON `null`, and medicines whose name is a placeholder are dropped.
+
+The Ask My Prescriptions demo below still requires `OPENAI_API_KEY`; it does not use OpenRouter. An OpenRouter chat key does not enable embeddings; see [Semantic and hybrid retrieval](#semantic-and-hybrid-retrieval).
 
 ## Ask My Prescriptions — synthetic demo
 
@@ -258,7 +275,7 @@ atomically with the record mutation. This stores records; it does not prescribe.
 POST `/api/v1/documents/:id/extract` returns a validated prescription draft from
 an owned, completed document's OCR text. It never saves a prescription. The
 response marks all extraction as requiring verification and includes uncertainty
-warnings. OpenAI and Gemini use constrained structured extraction. The local
+warnings. OpenAI, Gemini and OpenRouter use constrained structured extraction. The local
 fallback accepts only clearly labelled synthetic examples (`Doctor:`, `Date:`,
 `Medicine: Example | Dosage: ...`); it does not parse handwriting or infer missing
 fields. If no medicines can be extracted, the API returns a null draft for manual
@@ -266,14 +283,34 @@ entry. LLM failures return an error rather than fabricated records.
 
 ## Semantic and hybrid retrieval
 
-`POST /api/v1/documents/:id/index` indexes an owned, processed document. Configure
-`OPENAI_API_KEY` in the API service and optionally `EMBEDDING_MODEL` (default
-`text-embedding-3-small`). Indexing uses overlapping OCR chunks and real embeddings;
-reindexing replaces chunk content without duplicates. `POST /api/v1/search/semantic`
-accepts `{ "query": "...", "mode": "hybrid", "limit": 5 }`. Modes are `semantic`,
-`hybrid` and `keyword`. Results include original document/chunk references. Deleted
-prescription sources are excluded. Semantic/hybrid modes fail explicitly when no
-embedding provider is configured; keyword mode uses already indexed text.
+`POST /api/v1/documents/:id/index` indexes an owned, processed document. Embeddings
+come from any OpenAI-compatible `/embeddings` endpoint configured on the API service:
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `EMBEDDING_BASE_URL` | `https://api.openai.com/v1` | another OpenAI-compatible endpoint, if your provider serves embeddings |
+| `EMBEDDING_API_KEY` | falls back to `OPENAI_API_KEY` | the `OPENAI_API_KEY` fallback applies only to the default OpenAI URL, so it is never sent to another host |
+| `EMBEDDING_MODEL` | `text-embedding-3-small` | use the provider's model id |
+
+Indexing uses overlapping OCR chunks and real embeddings; reindexing replaces chunk
+content without duplicates. `POST /api/v1/search/semantic` accepts
+`{ "query": "...", "mode": "hybrid", "limit": 5 }`. Modes are `semantic`, `hybrid`
+and `keyword`. Results include original document/chunk references. Deleted
+prescription sources are excluded, and results are always limited to the caller's
+own documents.
+
+Without any embedding key (for example with only an OpenRouter chat key), search
+degrades instead of failing:
+
+- indexing still stores the chunks, with no vector and `embedding_model`
+  `keyword-only`; the response has `"embeddings": false` and a warning;
+- semantic and hybrid queries run as keyword search and say so:
+  `{ "mode": "keyword", "requestedMode": "hybrid", "fallback": "embeddings_unavailable", "results": [...] }`;
+- if a configured embedding provider fails (rate limit, quota or outage), search
+  also falls back, with `"fallback": "embeddings_error"`; indexing returns the error.
+
+Vector search ignores chunks indexed as keyword-only; reindex documents after
+configuring embeddings.
 
 The initial implementation stores vectors as PostgreSQL arrays and computes exact
 cosine similarity, combining keyword and vector ranks for hybrid search. It is
