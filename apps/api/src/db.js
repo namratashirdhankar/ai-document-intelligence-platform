@@ -1,6 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 const { Pool } = pg;
+// A SQL DATE has no time zone. By default pg turns it into a JS Date at local midnight, so on a server
+// east of UTC (for example Asia/Kolkata) 2026-12-01 serialises as 2026-11-30T18:30:00Z. Keep it as text.
+pg.types.setTypeParser(pg.types.builtins.DATE, value => value);
 export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 export async function initDb() {
   await pool.query(`CREATE TABLE IF NOT EXISTS documents (
